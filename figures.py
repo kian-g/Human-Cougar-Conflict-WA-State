@@ -289,26 +289,26 @@ def plot_wui_hexbin(tif: str, path: str) -> None:
     save_figure(fig, path)
 
 
-def plot_road_density_map(grid: gpd.GeoDataFrame,
-                          boundary: gpd.GeoDataFrame, path: str) -> None:
+def plot_road_density_map(grid: gpd.GeoDataFrame, path: str) -> None:
     """
-    Plots a map of county road density (km of road per km^2) on the grid.
+    Plots a map of county road density (km of road per km^2) on the grid,
+    styled the same as the WUI hexbin map.
     """
     fig, ax = plt.subplots(1, figsize=(0.5 * TEXT_W, 1.9))
     grid.plot(ax=ax, column='road_density_km2', cmap=LIGHT_TO_DARK_BLUE,
-              vmin=0, vmax=4, linewidth=0, legend=True,
-              legend_kwds={'shrink': 0.6, 'extend': 'max'})
-    boundary.plot(ax=ax, color='none', edgecolor=DARK_GREY, linewidth=0.4)
+              vmin=0, vmax=4, linewidth=0)
+    ax.set_aspect('equal')
     ax.set_axis_off()
 
-    # geopandas adds the colorbar as a second set of axes in the figure
-    colorbar_ax = fig.axes[1]
-    colorbar_ax.set_ylabel('County road density\n(km of road / km$^2$)',
-                           fontsize=7, color=DARK_GREY)
-    colorbar_ax.tick_params(labelsize=6.5)
-    fig.suptitle('County Road Density Peaks Around the I-5\n'
-                 'Cities and Spokane', x=0.01, ha='left', fontsize=8.5,
-                 fontweight='bold')
+    # The grid cells are the first (and only) collection drawn on the axes
+    cells = ax.collections[0]
+    colorbar = fig.colorbar(cells, ax=ax, shrink=0.6, extend='max')
+    colorbar.set_label('Road density (km / km$^2$)', fontsize=7,
+                       color=DARK_GREY)
+    colorbar.ax.tick_params(labelsize=6.5)
+    colorbar.outline.set_visible(False)
+    fig.suptitle('Road Density Peaks Around I-5 and Spokane', x=0.01,
+                 ha='left', fontsize=8.5, fontweight='bold')
     fig.tight_layout()
     save_figure(fig, path)
 

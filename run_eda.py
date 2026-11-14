@@ -205,8 +205,7 @@ def save_figures(incidents: gpd.GeoDataFrame, gbif: gpd.GeoDataFrame,
     figures.plot_gbif_basis(gbif, FIGS_DIR + 'gbif_basis_of_record.png')
     figures.plot_wui_classes(classes, FIGS_DIR + 'px_count_wui.png')
     figures.plot_wui_hexbin(cd.WUI_TIF, FIGS_DIR + 'wui_hexbin.png')
-    figures.plot_road_density_map(grid, wa,
-                                  FIGS_DIR + 'road_density_grid.png')
+    figures.plot_road_density_map(grid, FIGS_DIR + 'road_density_grid.png')
     figures.plot_road_density_hist(grid, FIGS_DIR + 'road_density_hist.png')
     figures.plot_dist_to_road_by_wui(gbif, incidents,
                                      FIGS_DIR + 'dist_to_road_by_wui.png')

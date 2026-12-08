@@ -1,0 +1,388 @@
+\documentclass[11pt, a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage{setspace}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath, amssymb}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{fancyhdr}
+\usepackage{titling}
+\usepackage{caption}
+\usepackage[section]{placeins}
+\usepackage{microtype}
+\usepackage{enumitem}
+
+\setstretch{1.15}
+\emergencystretch=3em
+\setlist{itemsep=1pt, topsep=3pt, leftmargin=*}
+\setlist[itemize]{label=-}
+\setlength{\textfloatsep}{10pt plus 2pt minus 2pt}
+\renewcommand{\topfraction}{0.9}
+\renewcommand{\textfraction}{0.07}
+\renewcommand{\floatpagefraction}{0.8}
+\graphicspath{{figs/}}
+\captionsetup{font=normalsize, labelfont=bf, skip=4pt}
+
+\usepackage{hyperref}
+\hypersetup{
+	colorlinks=true,
+	linkcolor=black,
+	urlcolor=blue,
+	pdftitle={Modeling Human-Cougar Conflict and Habitat Overlap in Washington State},
+	pdfpagemode=UseNone,
+}
+
+\newcommand{\todo}[1]{\textcolor{red}{\textbf{[TODO: #1]}}}
+
+\setlength{\droptitle}{-2em}
+\setlength{\headheight}{14pt}
+
+\title{\textbf{Modeling Human-Cougar Conflict and Habitat Overlap in Washington State}}
+\author{Kian Giuliano\\[3pt]\href{https://github.com/kian-g/Human-Cougar-Conflict-WA-State}{https://github.com/kian-g/Human-Cougar-Conflict-WA-State}}
+\date{CSE 163\\Autumn 2026}
+
+\pagestyle{fancy}
+\fancyhf{}
+\rhead{\thepage}
+\lhead{Modeling Human-Cougar Conflict}
+\renewcommand{\headrulewidth}{0.4pt}
+
+\fancypagestyle{plain}{%
+	\fancyhf{}%
+	\cfoot{\thepage}%
+	\renewcommand{\headrulewidth}{0pt}%
+}
+
+\begin{document}
+\maketitle
+\thispagestyle{plain}
+
+\section{Summary of Questions and Results}
+\begin{enumerate}[leftmargin=2em, itemsep=0.8em]
+  \item \textbf{RQ1.} How does the frequency of Global Biodiversity Information Facility (GBIF) cougar occurrences and Washington Department of Fish and Wildlife (WDFW) dangerous-incident reports vary with distance to the nearest Wildland-Urban Interface (WUI) area and the nearest county road, and do records inside WUI zones lie significantly closer to roads than records in wildland areas?
+
+    Both datasets are far closer to roads and the WUI than random points spread over Washington. GBIF records in the WUI are closer to roads than wildland records (171 m vs.\ 1,780 m), but random WUI land is closer still relative to random wildland (223 m vs.\ 2,568 m), so most of that gap is the map. Within a land class, GBIF records are only a little closer to roads than random points. WDFW incidents sit close to roads in both classes (medians under 65 m), much closer than random land in that class.
+
+  \item \textbf{RQ2.} Across a $5\text{ km} \times 5\text{ km}$ grid of Washington State, is there an inverse relationship or threshold between county road density and cougar occurrences per cell, suggesting that dense road networks act as barriers?
+
+    No. There is no inverse relationship or threshold. GBIF's correlation is slightly \emph{positive} ($\rho = 0.026$) and is about whether a cell has any record. Among cells that already have one, it is about zero. WDFW's correlation is strongly positive both for whether a cell has a report ($\rho = 0.44$) and for how many reports that cell has ($\rho = 0.34$), which points to reporting effort rather than a barrier effect.
+
+  \item \textbf{RQ3.} Can a machine learning classifier predict whether a grid cell contains a cougar occurrence from its road density, WUI classification, and structure density?
+
+    Only weakly. The best model, an RBF SVM, roughly doubles the baseline's test PR-AUC (0.067 vs.\ 0.036 on a random split, and 0.078 vs.\ 0.032 when whole blocks of cells are held out). It is still incorrect about most cells it flags, and it predicts where cougars are \emph{recorded} rather than where they live.
+\end{enumerate}
+
+\section{Motivation}
+Suburban growth in Washington State is expanding the Wildland-Urban Interface (WUI), where development meets undeveloped vegetation, and bringing cougars (\textit{Puma concolor}) into closer contact with people, pets, and livestock.\footnote{\href{https://doi.org/10.1073/pnas.1718850115}{Radeloff et al., \textit{PNAS}, 2018}; \href{https://doi.org/10.1890/11-0947.1}{Kertson et al., \textit{Ecol.\ Appl.}, 2011}.} Wildlife managers mostly respond after a conflict has already happened.\footnote{\href{https://doi.org/10.1371/journal.pone.0079713}{Peebles et al., \textit{PLoS ONE}, 2013}; \href{https://doi.org/10.1644/12-MAMM-A-051.1}{Kertson et al., \textit{J.\ Mammal.}, 2013}.} If roads, housing density, and habitat edges predict where cougars are seen and where conflicts occur, managers could act earlier. RQ1 asks whether conflict concentrates where roads give people access to habitat edges. RQ2 asks whether road networks break up cougar habitat, which would affect where corridors and crossings are built. RQ3 asks whether these features can flag high-risk areas in advance, so that outreach such as livestock fencing and pet guidance goes where it is most needed.
+
+\section{Dataset}
+All four datasets are public, and none need an account. (The code also downloads the Census 1:20M state and county outlines automatically the first time it runs).
+\begin{enumerate}
+  \item \textbf{\href{https://www.gbif.org/occurrence/search?taxonKey=4QHKG&taxonKey=5KSLV&taxonKey=5KSLR&hasCoordinate=true&hasGeospatialIssue=false&country=US}{GBIF occurrences}}: museum, research, and iNaturalist records of \textit{Puma concolor}. No manual download is needed: the code queries the \href{https://api.gbif.org/v1/occurrence/search}{GBIF API} for Washington's bounding box in pages of 300 records and caches the result to \texttt{data/gbif\_cougar\_wa.csv}.
+  \item \textbf{\href{https://wdfw.maps.arcgis.com/apps/webappviewer/index.html?id=35dae8aafe84486d8aaef1a4b74a87e1}{WDFW Dangerous Incident Reports}}: incidents before August 1, 2022, filtered to cougars and exported as \texttt{Dangerous Incidents - Cougar.csv}. The web map has no direct download, so the exported CSV is included in the repository's \texttt{data/} folder.
+  \item \textbf{\href{https://data-wadnr.opendata.arcgis.com/maps/581ce1cdcf0c46f0b39dc3264ec05d96/about}{Washington Department of Natural Resources (WADNR) Wildland-Urban Interface (2019)}}: a 30m GeoTIFF raster with 16 classes, unzipped to \texttt{data/wui\_wa\_tif/}.
+  \item \textbf{\href{https://geo.wa.gov/datasets/93b79a6fa8554e19b462a2905cbcc314_0/}{Washington State Department of Transportation (WSDOT) County Roads (2024)}}: every public county road, as reported to the County Road Administration Board (CRAB), saved as \texttt{data/WSDOT\_-\_County\_Road\_(CRAB).geojson}.
+\end{enumerate}
+
+\section{Method}
+\label{sec:method}
+\textbf{Data preparation.} I projected each layer to WA State Plane South (EPSG:2927), the raster's native coordinate reference system (CRS), and report distances in meters. Each point gets the WUI class of its 30 m cell (\texttt{rasterio}), grouped as \emph{WUI} (classes 7--14), \emph{Wildland} (1, 99), or \emph{Other}. It also gets its distance to WUI (a \texttt{scipy.ndimage} distance transform on a 120 m copy of the raster) and to the nearest road (\texttt{sjoin\_nearest}). Finally, a 5 km grid (7,254 cells with at least 25\% land) gets road density (\texttt{overlay}) and point counts (\texttt{sjoin}).
+
+\medskip
+\noindent\textbf{RQ1.} I counted records per band of \texttt{dist\_to\_wui\_m} (0, 0--0.25, 0.25--1, 1--5, $>$5 km) and \texttt{dist\_to\_road\_m} (the same bands without 0, since a point is almost never exactly on a road line), with WDFW split into sightings and conflicts (livestock or pet losses and human-safety confrontations). The proposal compared records only with each other. I added 5,000 random points drawn uniformly inside Washington (\texttt{spatial.random\_points}) as a baseline for an even spread, given the same joins as the records. I then compared \texttt{dist\_to\_road\_m} for WUI and Wildland records with a one-sided Mann--Whitney $U$ test (primary) and Welch's $t$-test on $\log(1+d)$ (secondary). Each test was repeated on five subsets: GBIF records located to within 1 km, one randomly chosen GBIF record per 5 km cell, WDFW reports that WDFW confirmed (codes \texttt{SIGHT1}, \texttt{CONF1}, \texttt{CONF3}, \texttt{HUMSAF}; \texttt{CONF2} means another species caused the damage), and WDFW conflicts. The effect sizes are the median difference and the rank-biserial correlation $r = P(\text{WUI closer}) - P(\text{Wildland closer})$. The same 5,000 random points are then split by land class. I compared their road distances, WUI against wildland, and I compared records in each class with the random points in that class.
+
+\medskip
+\noindent\textbf{RQ2.} I computed Spearman's $\rho$ between \texttt{road\_density\_km2} and \texttt{cougar\_count} over all 7,254 cells, and with \texttt{incident\_count} for comparison over the 6,748 cells whose center lies outside the four counties WDFW does not cover (counties from the Census outlines). Ties are heavy, so $p$-values come from 9,999 permutations rather than the asymptotic formula. To account for spatial autocorrelation, I ran a second null that shuffles counts only among cells in the same 50 km block (99 blocks). This keeps regional differences in cougar range and reporting effort, so it tests whether the association holds \emph{within} regions. Shares of occupied cells per density bin, with 95\% Wilson intervals, show any threshold, and an interactive Plotly map (\texttt{figs/rq2\_grid\_map.html} in the repository) lets readers explore each cell. I repeated each correlation on a yes/no, 1 when the cell has at least one record, and again on the count only in cells that already have a record.
+
+\medskip
+\noindent\textbf{RQ3.} A cell is positive if \texttt{cougar\_count} $\ge 1$ (259 cells, 3.6\%). The three features are \texttt{road\_density\_km2}; \texttt{wui\_share}, the share of the cell's land (non-water) raster cells that are WUI; and \texttt{structure\_level}, the mean structure-density level of its land cells (0 for uninhabited up to 4 for high, read from \texttt{WUI\_DESC\_N}). Both WUI features are computed by burning the grid into a 120 m copy of the raster (\texttt{rasterio.features.rasterize}) and counting with \texttt{np.bincount}. On a stratified 80/20 split, \texttt{GridSearchCV} (5-fold, scored by \texttt{average\_precision}) tuned a Random Forest (300 trees; \texttt{max\_depth} $\in \{3, 5, 8, \text{None}\}$, \texttt{min\_samples\_leaf} $\in \{5, 20, 50, 100, 200\}$) and an RBF support vector machine (SVM) on standardized features ($C \in \{0.1, 1, 10, 100\}$, $\gamma \in \{\text{scale}, 0.1, 1, 10\}$), both with balanced class weights. I widened both grids after a first run put the best values on their edges. The model with the higher cross-validated PR-AUC was compared on the test set with a \texttt{DummyClassifier} by ROC-AUC and PR-AUC, with 95\% intervals from 2,000 bootstrap resamples of the test cells. The two WUI features are correlated, so permutation importance shuffles them together (50 repeats). Finally, out-of-fold predictions from the tuned Random Forest give every cell a score from a model that never saw it, for the risk map. The settings chosen on the random split are fit once more with about a fifth of the 50 km blocks held out, so no block is in both the training set and the test set.
+
+\section{Exploratory Data Analysis}
+\begin{itemize}
+  \item \textbf{WDFW incidents} (4,954 reports, Oct.\ 2016--Jul.\ 2022). Sightings dominate (3,650), with 1,121 livestock or pet losses and 158 human-safety confrontations (Figure~\ref{fig:types}). Coverage is incomplete in the south: Clark, Skamania, Klickitat, and San Juan counties have no reports, so zero counts there mean ``unknown'' rather than ``none''.
+  \item \textbf{GBIF occurrences} (396 inside Washington). 308 are iNaturalist human observations and 78\% date from 2015 or later, so GBIF shows where people \emph{see} cougars. Location precision is poor: 41\% of records are uncertain by more than 1 km, which is why RQ1 is rerun on precisely located records.
+  \item \textbf{WUI raster.} Intermix and Interface WUI cover 13.1\% of non-water area, the baseline for RQ1. WDFW incidents are about 6.5 times more concentrated in the WUI than an even spread would give (85.6\% vs.\ 13.1\%), and GBIF records about 2.2 times (29\%).
+  \item \textbf{County roads.} Road density per cell is strongly right-skewed (median 0.22 km/km$^2$, 35\% of cells with no county road; Figure~\ref{fig:roadmap}), so RQ2 uses Spearman's rank correlation.
+  \item \textbf{Class imbalance.} Only 259 of 7,254 grid cells (3.6\%) contain a GBIF record, so RQ3 uses stratified splits, balanced class weights, and PR-AUC.
+  \item \textbf{Assumptions.} Normality and equal variance were rejected for every RQ1 group (Shapiro and Levene $p < 10^{-9}$), so Mann--Whitney is primary and Welch is applied only to log-distance.
+\end{itemize}
+
+\noindent Records are compared with random points in the same land class, because WUI land already sits closer to roads than wildland does. The road-density correlation is split into whether a cell has any record and how many records it has if it does. The model is scored again with whole blocks of cells held out. A record is still a person reporting a cougar, including where the predictor is roads, the WUI, or housing.
+
+\begin{figure}[!htb]
+  \centering
+  \begin{minipage}[t]{0.42\textwidth}\vspace{0pt}
+    \centering
+    \includegraphics[width=\linewidth]{cougar_incidents_per_type.png}
+  \end{minipage}\hfill
+  \begin{minipage}[t]{0.56\textwidth}\vspace{0pt}
+    \centering
+    \includegraphics[width=\linewidth]{road_density_grid.png}
+  \end{minipage}
+  \par
+  \begin{minipage}[t]{0.42\textwidth}
+    \caption{Sightings dominate WDFW reports; only 1,279 involve livestock, pets, or people.}
+    \label{fig:types}
+  \end{minipage}\hfill
+  \begin{minipage}[t]{0.56\textwidth}
+    \caption{County road density on the 5 km grid used by RQ2 and RQ3.}
+    \label{fig:roadmap}
+  \end{minipage}
+\end{figure}
+
+\section{Results}
+
+\subsection{RQ1: Distance to WUI and roads}
+Figure~\ref{fig:bands} compares the share of points in each distance band with the random baseline. Cougar records are strongly concentrated near people. Only 15.7\% of random points lie within 250 m of a county road, compared with 25.0\% of GBIF records, 68.8\% of WDFW sightings, and 76.4\% of WDFW conflicts. Likewise, 13.0\% of random points lie inside the WUI, which matches the WUI's 13.1\% share of non-water area, compared with 32.1\% of GBIF records (2.5 times the baseline), 84.9\% of sightings (6.5 times), and 92.5\% of conflicts (7.1 times). The gradient from GBIF to sightings to conflicts is the most interesting pattern. Conflicts, the reports managers act on, are the most concentrated of all: their median distance to a county road is 12 m, compared with 55 m for sightings, 695 m for GBIF records, and 1,512 m for random points.
+
+\begin{figure}[!htb]
+  \centering
+  \includegraphics[width=\textwidth]{rq1_distance_bands.png}
+  \caption{Share of points in each band of distance to the nearest county road (left) and WUI area (right). Grey bars are 5,000 random points in Washington, which show what an even spread would give.}
+  \label{fig:bands}
+\end{figure}
+
+\begin{table}[!htb]
+  \centering
+  \caption{One-sided tests of whether WUI records lie closer to county roads than Wildland records. Medians are in meters; MW is the Mann--Whitney test; $r$ is the rank-biserial correlation (positive means WUI records are closer); Welch is on $\log(1+d)$.}
+  \label{tab:rq1}
+  \setlength{\tabcolsep}{4pt}
+  \begin{tabular}{lrrrrrrr}
+    \toprule
+    Subset             & $n$ WUI & $n$ Wild. & Med.\ WUI & Med.\ Wild. & MW $p$            & $r$     & Welch $p$         \\
+    \midrule
+    GBIF, all          & 116     & 247       & 171       & 1,780       & $7\times10^{-40}$ & 0.86    & $5\times10^{-39}$ \\
+    GBIF, within 1 km  & 55      & 115       & 234       & 1,113       & $8\times10^{-17}$ & 0.78    & $7\times10^{-16}$ \\
+    GBIF, one per cell & 75      & 159       & 153       & 2,263       & $1\times10^{-27}$ & 0.88    & $2\times10^{-27}$ \\
+    WDFW, all          & 4,240   & 253       & 35        & 62          & 0.010             & 0.09    & 0.008             \\
+    WDFW, confirmed    & 1,767   & 117       & 9         & 6           & 0.55              & $-0.01$ & 0.33              \\
+    WDFW, conflicts    & 1,164   & 75        & 13        & 7           & 0.39              & 0.02    & 0.31              \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\begin{figure}[!htb]
+  \centering
+  \includegraphics[width=\textwidth]{dist_to_road_by_wui.png}
+  \caption{Distance to the nearest county road by WUI group. GBIF records in the WUI sit a median 171 m from a road versus 1,780 m for wildland records; WDFW incidents are close to roads in every group.}
+  \label{fig:box}
+\end{figure}
+
+Table~\ref{tab:rq1} and Figure~\ref{fig:box} answer the second half of RQ1. For GBIF, WUI records are much closer to roads, with a very large effect ($r = 0.86$: a random WUI record is closer than a random wildland record in about 93\% of pairs). The gap survives every robustness check. It shrinks but remains for records located to within 1 km (234 m vs.\ 1,113 m), so it is not an artifact of imprecise coordinates. It grows slightly when each 5 km cell contributes only one record, so it is not driven by a few heavily sampled hotspots. For WDFW, the full data give a ``significant'' result ($p = 0.01$), but the effect is negligible ($r = 0.09$, a 26 m difference in medians), and it disappears for confirmed reports and for conflicts, where wildland incidents are, if anything, slightly closer to roads.
+
+\begin{table}[!htb]
+  \centering
+  \caption{Median distance to the nearest county road, in meters. The random row uses the 5,000 statewide points that fell in each class: 605 in the WUI and 3,624 in wildland.}
+  \label{tab:rq1base}
+  \begin{tabular}{lrr}
+    \toprule
+                   & WUI & Wildland \\
+    \midrule
+    Random points  & 223 & 2,568    \\
+    GBIF records   & 171 & 1,780    \\
+    WDFW incidents & 35  & 62       \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Table~\ref{tab:rq1base} puts the record medians next to random points in the same land class. Random WUI land is already much closer to a county road than random wildland (223 m vs.\ 2,568 m). That gap is larger than the GBIF gap, so most of the 171 m vs.\ 1,780 m difference is the map. Inside a class, GBIF records are only a little closer than the random points there (171 m vs.\ 223 m in the WUI, 1,780 m vs.\ 2,568 m in wildland). WDFW reports are a different pattern: 35 m in the WUI and 62 m in wildland, far closer than random land in the same class, and especially so in the wildland.
+
+The two datasets differ because of how they are collected, not because cougars behave differently. A WDFW report comes from a resident or officer at a home, ranch, or trailhead, so it lies near a road whatever the WUI class. A GBIF record in the wildland is typically a hiker's or researcher's observation deep in the backcountry. For managers, the result is that conflict is overwhelmingly a WUI-and-road-edge problem: 92.5\% of conflicts are inside the WUI, and 76.4\% are within 250 m of a county road, so outreach can be focused on a small part of the state.
+
+\subsection{RQ2: Road density and cougar occurrence}
+
+\begin{table}[!htb]
+  \centering
+  \caption{Spearman's $\rho$ between county road density and records per 5 km cell, with permutation $p$-values (9,999 permutations; the smallest possible value is 0.0001). ``One-sided'' tests the barrier hypothesis $\rho < 0$.}
+  \label{tab:rq2}
+  \begin{tabular}{lrrrrrr}
+    \toprule
+                   &&        & \multicolumn{2}{c}{Shuffled across WA} & \multicolumn{2}{c}{Shuffled within 50 km}                                 \\
+    \cmidrule(lr){4-5}\cmidrule(lr){6-7}
+    Records        & Cells & $\rho$ & One-sided $p$                          & Two-sided $p$                             & One-sided $p$ & Two-sided $p$ \\
+    \midrule
+    GBIF records   & 7,254 & 0.026  & 0.99                                   & 0.027                                     & 0.99          & 0.007         \\
+    WDFW incidents & 6,748 & 0.453  & 1.00                                   & 0.0001                                    & 1.00          & 0.0001        \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\begin{figure}[!htb]
+  \centering
+  \includegraphics[width=\textwidth]{rq2_permutation.png}
+  \caption{Observed Spearman correlations (orange) against their permutation null distributions. Shuffling within 50 km blocks keeps regional patterns, so for WDFW that null is centered near 0.17 instead of 0.}
+  \label{fig:perm}
+\end{figure}
+
+\begin{figure}[!htb]
+  \centering
+  \includegraphics[width=0.75\textwidth]{road_density_vs_presence.png}
+  \caption{Share of cells with at least one GBIF record by road-density bin. Error bars are 95\% Wilson intervals; the dashed line is the share across all cells.}
+  \label{fig:presence}
+\end{figure}
+
+Table~\ref{tab:rq2} shows no evidence for the barrier hypothesis. For both datasets the one-sided $p$-value for $\rho < 0$ is 0.99 or more, because both correlations are positive. Figure~\ref{fig:presence} also shows no threshold. The share of occupied cells rises from 2.6\% in roadless cells to 6--8\% at 1.5--3 km/km$^2$ and never falls below the overall rate at high density, although the densest bins hold only 76--130 cells and their intervals are wide.
+
+The GBIF correlation is statistically detectable but tiny ($\rho = 0.026$), and it remains after shuffling within 50 km blocks ($p = 0.007$), so it is not just a regional coincidence. The WDFW correlation is much stronger ($\rho = 0.45$). Figure~\ref{fig:perm} shows that roughly 0.17 of it comes from regional differences, since the within-block null is centered there, but the observed value is still far outside both nulls. The most likely explanation is observer effort: more roads mean more people to see and report cougars, especially for WDFW reports, which are made by residents. Splitting the correlation supports that reading. A yes/no for whether the cell has any record gives $\rho = 0.026$ for GBIF and $\rho = 0.44$ for WDFW, almost the same as the correlations on the full counts. Among cells that already have a record, GBIF has $\rho = -0.01$ (259 cells, two-sided $p = 0.85$) and WDFW has $\rho = 0.34$ (1,464 cells, $p = 0.0001$). For GBIF, the weak positive correlation is about whether a cell has a record at all. For WDFW, cells with more roads are both more likely to have a report and, when they have one, likely to have more of them. These are counts of reports. This does \emph{not} show that roads attract cougars or that roads are harmless to them. County roads are mostly low-traffic, and a barrier effect on movement would need telemetry data to detect; occurrence records cannot separate cougar presence from human presence. The interactive Plotly map lets readers check this cell by cell: the densest road cells around Spokane and Puget Sound also have the most WDFW incidents.
+
+\subsection{RQ3: Predicting cougar occurrence}
+
+\begin{table}[!htb]
+  \centering
+  \caption{Model performance. Cross-validated (CV) PR-AUC is from the training folds; the rest are on the 1,451 test cells (52 positive). Intervals are 95\% bootstrap intervals. ``Depth'' and ``leaf'' are \texttt{max\_depth} and \texttt{min\_samples\_leaf}; the baseline always predicts the training positive rate.}
+  \label{tab:rq3}
+  \setlength{\tabcolsep}{4pt}
+  \begin{tabular}{llrrr}
+    \toprule
+    Model         & Best settings          & CV PR-AUC & Test PR-AUC [95\% CI] & Test ROC-AUC \\
+    \midrule
+    Baseline      & ---                    & ---       & 0.036                 & 0.500        \\
+    Random forest & depth 5, leaf 50       & 0.073     & 0.050 [0.039, 0.084]  & 0.585        \\
+    RBF SVM       & $C = 10$, $\gamma = 1$ & 0.086     & 0.067 [0.041, 0.122]  & 0.606        \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\begin{figure}[!htb]
+  \centering
+  \begin{minipage}[t]{0.49\textwidth}\vspace{0pt}
+    \centering
+    \includegraphics[width=\linewidth]{rq3_pr_curves.png}
+  \end{minipage}\hfill
+  \begin{minipage}[t]{0.49\textwidth}\vspace{0pt}
+    \centering
+    \includegraphics[width=\linewidth]{rq3_importance.png}
+  \end{minipage}
+  \par
+  \begin{minipage}[t]{0.49\textwidth}
+    \caption{Precision-recall curves on the test cells. Both models stay only slightly above random guessing at most recall levels.}
+    \label{fig:pr}
+  \end{minipage}\hfill
+  \begin{minipage}[t]{0.49\textwidth}
+    \caption{Grouped permutation importance for the RBF SVM: drop in test PR-AUC when each group is shuffled (error bars: 1 SD over 50 shuffles).}
+    \label{fig:importance}
+  \end{minipage}
+\end{figure}
+
+\begin{figure}[!htb]
+  \centering
+  \includegraphics[width=\textwidth]{rq3_risk_map.png}
+  \caption{Percentile rank of each cell's out-of-fold predicted probability from the tuned Random Forest, with GBIF records in orange. Ranks are shown because balanced class weights inflate the raw probabilities.}
+  \label{fig:risk}
+\end{figure}
+
+The RBF SVM had the best cross-validated PR-AUC, and on the test set it reaches 0.067, nearly twice the baseline's 0.036 (Table~\ref{tab:rq3}). The lower end of its bootstrap interval (0.041) is above the baseline, so the improvement is unlikely to be chance alone, but it is small in practical terms. Figure~\ref{fig:pr} shows that precision stays near 5\% over most recall levels, so about 19 of every 20 cells the model flags have no record. Out of fold, the 10\% of cells that the Random Forest ranks highest hold 18.5\% of the positive cells, a lift of under 2.
+
+Both feature groups matter about equally (Figure~\ref{fig:importance}): shuffling the WUI features lowers PR-AUC by 0.030 and shuffling road density by 0.025, which is about as much as the model gains over the baseline. Cells with a record have a higher mean WUI share (0.24 vs.\ 0.14) and structure level (0.63 vs.\ 0.38) than cells without one, but similar road density (0.46 vs.\ 0.40 km/km$^2$). The risk map (Figure~\ref{fig:risk}) ranks the Puget Sound foothills, the north Cascades valleys, and northeast Washington highest, and the Palouse farmland lowest. That matches the records, but it is largely a map of where people live next to forest. Three landscape features, two of them describing people, cannot capture cougar habitat (forest cover, prey, terrain), and the labels are themselves human sightings, so the model mostly predicts where cougars are \emph{recorded}. Housing density has the same limit as roads and the WUI. Refitting the same models with 20 of the 99 blocks held out (1,509 cells, 49 with a record) gave a PR-AUC of 0.078 for the SVM and 0.054 for the random forest, against a baseline of 0.032 on those cells. The random-split scores were 0.067 and 0.050. Keeping nearby cells out of the test set did not shrink the scores. The model is still weak, and this is one way of holding out blocks.
+
+\section{Impact and Limitations}
+
+\textbf{Who could use this.} WDFW conflict specialists could focus prevention, such as livestock-fencing programs, pet and attractant guidance, and school outreach, on WUI land within a few hundred meters of county roads, where over three quarters of conflicts happen. County planners can treat new WUI development next to forest as adding conflict risk. Residents and livestock owners in WUI areas, especially in the northeast counties that lead in depredations, benefit most if that outreach reaches them first.
+
+\textbf{Observer bias.} Both datasets show where people reported a cougar, not how many cougars live there. 308 of 396 GBIF records are opportunistic iNaturalist observations, and WDFW incidents lie a median 35--145 m from a county road in every WUI group. Ties to roads, the WUI, and housing are partly ties to where people are, so the RQ3 model should not be read as a map of habitat.
+
+\textbf{Coverage gaps.} WDFW has no reports south of 46.08$^\circ$N, including four whole counties. Zero counts there mean ``unknown'', so a model trained on these data could under-rank risk in southern Washington, and residents there could be overlooked if the results guided outreach.
+
+\textbf{Location precision and time.} 41\% of GBIF records are uncertain by more than 1 km, which is larger than many of the distance bands in RQ1. The records also span 1901--2026 while the WUI layer is from 2019 and the roads from 2024, so older records are compared with a landscape that did not exist when they were made.
+
+\textbf{Road layer.} Only county roads are included. City streets, state highways, and forest roads are not, so ``distance to road'' understates access in cities and on public forest land.
+
+\textbf{Statistical limitations.} Records cluster in space (one 5 km cell holds 24 GBIF records), which violates the independence assumption of the tests. The one-record-per-cell rerun (RQ1) and the within-block permutations (RQ2) reduce this problem but do not remove it, since neighboring cells and blocks are still correlated, so the $p$-values are likely too small. The effect sizes are more trustworthy than the $p$-values. Holding out 20 of the 99 blocks gave an SVM PR-AUC of 0.078, close to 0.067 on the random split, so the small gain is not coming from nearby cells sitting in both sets. That is one split. Neighboring blocks can still be alike. Results are correlational and say nothing about why cougars or people are where they are.
+
+\textbf{How not to use these results.} They should not be used to justify lethal removal of cougars, or to approve or block development, on their own. The positive road-density correlation does not mean roads are safe for cougars, and a low rank on the risk map does not mean an area has no cougars or is safe; it may only mean that few people look or report there. The model's precision is about 5\%, far too low for decisions about individual properties.
+
+\section{Challenge Goals}
+\begin{description}[leftmargin=0pt, itemsep=2pt]
+  \item[New Library.] \texttt{rasterio} reads and samples the WUI raster (WUI class and distance in RQ1, WUI features in RQ3), \texttt{scipy} provides the distance transform and the tests for RQ1 and RQ2, and \texttt{plotly} draws an interactive RQ2 map. None is taught in CSE 163. \texttt{rasterio} also burns the grid into the raster to build the RQ3 features, and the Plotly map was built as an HTML file (\texttt{figs/rq2\_grid\_map.html}) with hover details for every cell. I used \texttt{scikit-learn}, which the course does cover, for RQ3.
+  \item[Result Validity.] Sighting patterns can arise by chance or from observer bias, so each finding gets a test suited to the data, with stated hypotheses and checked assumptions: Mann--Whitney (primary) and Welch on log-distance for RQ1, and a permutation $p$-value for RQ2 because of heavy ties. Since the EDA I added a random-point baseline for RQ1, a fifth robustness subset (WDFW conflicts), rank-biserial effect sizes, a within-block permutation null for spatial autocorrelation in RQ2, and bootstrap intervals for the RQ3 test scores. Comments on the EDA led me to compare records with random points in the same land class, to split the RQ2 correlation into any-record versus the count among occupied cells, and to score the RQ3 models again with whole 50 km blocks held out.
+  \item[Machine Learning.] RQ3 tunes a Random Forest and an RBF SVM with \texttt{GridSearchCV}. Because only 3.6\% of cells are positive, models use stratified splits and class weights and are scored by PR-AUC; the goal was met if the best model's test PR-AUC is clearly above 0.036. The RBF SVM reached 0.067 on the random split, with a bootstrap interval of 0.041--0.122 that excludes the baseline, and 0.078 when whole blocks were held out. The technical goal was met, although the model is too weak to be useful in practice.
+\end{description}
+
+\section{Work Plan Evaluation}
+\label{sec:plan}
+\begin{table}[!htb]
+  \centering
+  \caption{Estimated and actual hours for each task.}
+  \label{tab:plan}
+  \begin{tabular}{@{}rlrr@{}}
+    \toprule
+    \# & Task                                                & Estimate (h) & Actual (h) \\
+    \midrule
+    1  & Download and clean the four datasets                & 1            & 1          \\
+    2  & Per-dataset EDA, spatial joins, and the 5 km grid   & 4            & 4          \\
+    3  & Turn notebooks into modules; write and extend tests & 3.5          & 4          \\
+    4  & RQ1 tests and sensitivity checks                    & 3            & 4.5        \\
+    5  & RQ2 tests, permutation nulls, and Plotly map        & 4            & 5          \\
+    6  & RQ3 features, model grids, and evaluation           & 6            & 7          \\
+    7  & Final report                                        & 6            & 4.5        \\
+    \midrule
+       & Total                                               & 27.5         & 30         \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\noindent My original proposal budgeted 21.5 h; after the EDA I revised the plan to 27.5 h because the proposal had no time for statistical tests or machine learning. Setup took 1 h instead of 0.5 h, because the GBIF API returns only 300 records per request and the road lengths were in degrees. Overall, my actual work time was relatively close to what I had estimated.
+
+\section{Testing}
+
+\texttt{test\_eda.py} has thirteen assert-based tests aimed at errors that give wrong numbers without raising an error: unit mix-ups (feet, meters, and degrees all appear in the data), projections, and clipping. Twelve run the code on small hand-built inputs whose answers I worked out on paper. A point 100 m beside a 1 km road is 100 m from it, and a point past the road's end is measured to the endpoint (a 300--400--500 m triangle). On a 3$\times$3 raster with one WUI cell, the distances are 0, 10, and $10\sqrt{2}$. A 2 km road crossing two 1 km cells gives each a density of exactly 1.0, and a border cell with under 25\% land is dropped. Others cover \texttt{add\_wui\_columns} on a small test GeoTIFF, the WUI code groups, the GBIF filter, the summary functions, the Wilson interval (0.237--0.763 for 5 of 10), and the assumption-check table.
+
+The last test checks the real data: kept GBIF records lie inside Washington and are not fossils, WDFW points lie within 2 km of the outline (which catches a wrong source CRS), \texttt{Incident Type} has exactly three values plus 25 missing, and every raster cell is a class or NoData. Comparing the 30 m and 120 m rasters exposed a resolution artifact (10 GBIF and 116 WDFW WUI points looked non-WUI), which I fixed.
+
+\texttt{test\_analysis.py} adds 25 tests for the code behind RQ1--RQ3, again mostly on inputs small enough to check by hand. For RQ1, distances exactly on a band edge land in the right band. On WUI distances $[1, 2, 3]$ and wildland distances $[2, 4, 5, 6]$, one pair has the WUI value larger and one is tied, so $U = 1.5$ and $r = 1 - 2(1.5)/12 = 0.75$, and the code returns both. Thinning keeps exactly one point per cell, and the confirmation-code filter keeps \texttt{SIGHT1} and \texttt{HUMSAF} but not \texttt{CONF2}. For RQ2, a within-block shuffle never moves a value out of its block. If road density is constant within each block, shuffling within blocks can never change $\rho$, and the test checks that every null value equals the observed one. A perfectly correlated input gets the smallest possible $p$-value ($1/(n+1)$), and a hand-made null gives the $p$-values I counted on paper. For RQ3, the per-cell WUI features are checked on an $8 \times 8$ test raster with a water cell and one Interface cell placed by hand (share $1/16$, level $3/16$). A depth-1 tree that splits only on road density loses exactly 0 PR-AUC when the WUI group is shuffled, the baseline scores exactly the positive rate, and constant scores give a bootstrap interval of exactly that rate. Three further tests cover the checks added after the EDA. WUI records at 1 m and 3 m against random WUI points at 5 m and 7 m give a rank-biserial correlation of 1. A four-cell count of 0, 0, 2, 5 splits into a yes/no of 0, 0, 1, 1 and a count-if-any of 2 and 5. A block split never puts one block in both the training set and the test set.
+
+Two further checks compare totals computed in independent ways. The per-cell WUI shares, weighted by land cells, reproduce the raster's statewide WUI share (13.1\%) to within half a percentage point. Also, 13.0\% of the 5,000 random points fall at distance 0 from the WUI, matching the 13.1\% expected from area, which confirms the distance raster and the random-point sampler. Every random step uses a fixed seed, so \texttt{run\_analysis.py} reproduces every number in this report exactly, all code passes \texttt{flake8}, and all 38 tests pass.
+
+\section{Citations and Collaboration}
+I used the documentation for GBIF's API, \texttt{geopandas}, \texttt{rasterio}, \texttt{scipy}, \texttt{matplotlib}, \texttt{seaborn}, \texttt{plotly}, and \texttt{scikit-learn}, plus the WADNR and WSDOT dataset pages. I also read existing Stack Overflow answers about \texttt{rasterio}. The nonparametric tests (Mann--Whitney, permutation tests), the Wilson interval, and the evaluation metrics for imbalanced classes come from my statistics coursework. Claude was used to help debug figure generation and package bugs, and to format \LaTeX{} tables (all numbers in them come from the code).
+
+\medskip
+\noindent\textbf{References.}
+\begin{itemize}
+  \item Radeloff, V.~C., et al.\ (2018). Rapid growth of the US wildland-urban interface raises wildfire risk. \textit{PNAS}, 115(13). \url{https://doi.org/10.1073/pnas.1718850115}
+  \item Kertson, B.~N., et al.\ (2011). Cougar space use and movements in the wildland-urban landscape of western Washington. \textit{Ecological Applications}, 21(8). \url{https://doi.org/10.1890/11-0947.1}
+  \item Kertson, B.~N., et al.\ (2013). Cougar prey use in a wildland-urban environment in western Washington. \textit{Journal of Mammalogy}, 94(2). \url{https://doi.org/10.1644/12-MAMM-A-051.1}
+  \item Peebles, K.~A., et al.\ (2013). Effects of remedial sport hunting on cougar complaints and livestock depredations. \textit{PLoS ONE}, 8(11). \url{https://doi.org/10.1371/journal.pone.0079713}
+\end{itemize}
+
+\newpage
+\appendix
+\section{Appendix: WDFW incidents by county and type}
+\label{app:counties}
+Table~\ref{tab:counties} lists every value of \texttt{County} with its number of incident reports, and Figure~\ref{fig:county} breaks the counts down by \texttt{Incident Type}.
+
+\begin{table}[!htb]
+  \centering
+  \caption{WDFW cougar incident reports by county, October 2016--July 2022 (4,954 total).}
+  \label{tab:counties}
+  \begin{tabular}{@{}lr@{\hspace{2.5em}}lr@{\hspace{2.5em}}lr@{}}
+    \toprule
+    County       & Reports & County    & Reports & County      & Reports \\
+    \midrule
+    Spokane      & 571     & Benton    & 133     & Walla Walla & 39      \\
+    Stevens      & 439     & Pierce    & 129     & Garfield    & 32      \\
+    Chelan       & 383     & Skagit    & 128     & Pacific     & 27      \\
+    King         & 305     & Kitsap    & 127     & Asotin      & 23      \\
+    Grays Harbor & 287     & Clallam   & 127     & Whitman     & 20      \\
+    Pend Oreille & 236     & Whatcom   & 112     & Franklin    & 18      \\
+    Thurston     & 225     & Jefferson & 108     & Island      & 11      \\
+    Okanogan     & 222     & Lincoln   & 84      & Wahkiakum   & 8       \\
+    Snohomish    & 212     & Douglas   & 76      & Adams       & 2       \\
+    Mason        & 186     & Cowlitz   & 66      & Clark       & 0       \\
+    Yakima       & 172     & Ferry     & 63      & Klickitat   & 0       \\
+    Kittitas     & 153     & Columbia  & 43      & San Juan    & 0       \\
+    Lewis        & 148     & Grant     & 39      & Skamania    & 0       \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\begin{figure}[!htb]
+  \centering
+  \includegraphics[width=\textwidth]{incidents_by_county.png}
+  \caption{WDFW incident counts by county (sorted by total) and incident type.}
+  \label{fig:county}
+\end{figure}
+
+\end{document}

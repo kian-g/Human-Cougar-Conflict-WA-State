@@ -1,9 +1,5 @@
 # Human-cougar conflict in Washington State
 
-CSE 163 final project (Autumn 2026), Kian Giuliano. The final report explains
-the research questions, methods, and results; this file explains how to
-reproduce them.
-
 ## 1. Setup
 
 Requires Python 3.11 or newer. From this folder:
@@ -14,14 +10,9 @@ source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
-`requirements.txt` lists every library the code uses (numpy, pandas,
-geopandas, pyogrio, shapely, rasterio, scipy, scikit-learn, matplotlib,
-seaborn, plotly, requests) plus flake8 for style checks.
-
 ## 2. Data
 
-All data goes in `data/`. Everything is already in the repository, so no
-download is needed to reproduce the results.
+All data goes in `data/` (everything is already in the repo)
 
 | File | Source | How to get it again |
 | --- | --- | --- |
@@ -42,7 +33,7 @@ Run all commands from this folder (the code uses paths relative to it).
 python run_analysis.py
 ```
 
-This takes about 1.5 minutes. It runs the EDA and then answers RQ1–RQ3:
+This takes about 1.5 minutes. It runs the EDA and then answers RQ1-RQ3:
 
 - prints every summary, assumption check, test result, and model score
 - saves every result table as a CSV file in `results/`
@@ -66,14 +57,7 @@ python test_analysis.py
 ```
 
 Each prints `All tests passed` on success. Most tests use small examples
-whose answers were worked out by hand; the last test in each file reads the
-real files in `data/`, so set up the data first.
-
-To check code style:
-
-```bash
-flake8 *.py
-```
+whose answers were worked out by hand.
 
 ## 5. Files
 
@@ -104,7 +88,7 @@ Modules (imported by the programs above):
 - `validity.py`: assumption checks for the RQ1 and RQ2 tests (normality,
   variance, presence by road density bin, Wilson intervals).
 - `analysis.py`: RQ1 and RQ2 statistics. Distance band counts, robustness
-  subsets, Mann–Whitney and Welch tests with rank-biserial effect sizes,
+  subsets, Mann-Whitney and Welch tests with rank-biserial effect sizes,
   a comparison of records with random points in the same land class,
   Spearman correlation (the count in every cell, whether a cell has any
   record, and the count only in cells that already have one), and global
@@ -116,7 +100,7 @@ Modules (imported by the programs above):
   predictions.
 - `figures.py`: one function per EDA figure, and the shared colors and
   sizes.
-- `result_figures.py`: one function per RQ1–RQ3 figure, and the
+- `result_figures.py`: one function per RQ1-RQ3 figure, and the
   interactive Plotly map.
 
 Other files:

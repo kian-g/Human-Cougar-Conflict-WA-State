@@ -1,0 +1,7 @@
+,rho,n,global_p_less,global_p_greater,global_p_two_sided,block_p_less,block_p_greater,block_p_two_sided
+"GBIF records, all cells",0.026179297276800077,7254.0,0.9862,0.0139,0.0268,0.9939,0.0062,0.0071
+"GBIF records, any record",0.02621002650180897,7254.0,0.9861,0.014,0.0272,0.9945,0.0056,0.0065
+"GBIF records, count if any",-0.01205792949346376,259.0,0.4293,0.5708,0.8506,0.6518,0.3483,0.8178
+"WDFW incidents, all cells",0.453430524583118,6748.0,1.0,0.0001,0.0001,1.0,0.0001,0.0001
+"WDFW incidents, any record",0.4423475395308871,6748.0,1.0,0.0001,0.0001,1.0,0.0001,0.0001
+"WDFW incidents, count if any",0.33528503494879847,1464.0,1.0,0.0001,0.0001,1.0,0.0001,0.0001

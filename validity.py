@@ -57,7 +57,9 @@ def levene_p(points: pd.DataFrame, column: str = 'dist_to_road_m') -> float:
     return stats.levene(wui, wildland).pvalue
 
 
-def wilson_interval(k, n, z: float = 1.96) -> tuple:
+def wilson_interval(k: float | pd.Series, n: float | pd.Series,
+                    z: float = 1.96) -> tuple[float | pd.Series,
+                                              float | pd.Series]:
     """
     Returns the Wilson score interval (low, high) for a proportion with `k`
     successes out of `n` trials. `z` sets the confidence level: 1.96 gives

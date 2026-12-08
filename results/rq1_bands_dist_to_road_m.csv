@@ -1,0 +1,5 @@
+dist_to_road_m,Random points,GBIF records,WDFW sightings,WDFW conflicts
+0-0.25 km,785,99,2512,977
+0.25-1 km,1290,127,808,234
+1-5 km,1642,118,304,66
+>5 km,1283,52,26,2

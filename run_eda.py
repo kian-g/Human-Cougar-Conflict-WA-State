@@ -5,8 +5,9 @@ CSE 163 Final Project: Human-Cougar Conflict in Washington State
 This program runs the exploratory data analysis. It loads the four
 datasets and prints the size, missing values, and summaries of each one.
 Then it joins the cougar records to the WUI raster, the county roads, and
-a 5 km grid, prints the assumption checks for the planned statistical
-tests, and saves every figure in the report to figs/.
+a 5 km grid, prints the assumption checks for the statistical tests, and
+saves the EDA figures used in the final report to figs/. run_analysis.py
+runs this first and then answers the research questions.
 """
 
 import os
@@ -75,6 +76,7 @@ def summarize_gbif(raw: pd.DataFrame, gbif: gpd.GeoDataFrame) -> None:
     print(f'Uncertainty > 1 km: {over_1_km:.1%}, > 5 km: {over_5_km:.1%}')
     recent = (gbif['year'] >= 2015).mean()
     print(f'Observed 2015 or later: {recent:.1%}')
+    print(gbif['year'].value_counts().sort_index().to_string())
 
 
 def summarize_wui(classes: pd.DataFrame) -> None:
@@ -188,34 +190,33 @@ def join_landscape(name: str, points: gpd.GeoDataFrame,
 
 
 def save_figures(incidents: gpd.GeoDataFrame, gbif: gpd.GeoDataFrame,
-                 roads: gpd.GeoDataFrame, wa: gpd.GeoDataFrame,
-                 classes: pd.DataFrame, grid: gpd.GeoDataFrame,
-                 presence: pd.DataFrame) -> None:
+                 grid: gpd.GeoDataFrame, presence: pd.DataFrame) -> None:
     """
-    Saves every figure in the report to FIGS_DIR.
+    Saves the EDA figures used in the final report to FIGS_DIR.
     """
     os.makedirs(FIGS_DIR, exist_ok=True)
     figures.plot_incidents_per_type(
         incidents, FIGS_DIR + 'cougar_incidents_per_type.png')
     figures.plot_incidents_by_county(
         incidents, FIGS_DIR + 'incidents_by_county.png')
-    figures.plot_incident_map(
-        incidents, roads, wa, FIGS_DIR + 'incidents_map_by_type.png')
-    figures.plot_gbif_by_year(gbif, FIGS_DIR + 'gbif_records_by_year.png')
-    figures.plot_gbif_basis(gbif, FIGS_DIR + 'gbif_basis_of_record.png')
-    figures.plot_wui_classes(classes, FIGS_DIR + 'px_count_wui.png')
-    figures.plot_wui_hexbin(cd.WUI_TIF, FIGS_DIR + 'wui_hexbin.png')
     figures.plot_road_density_map(grid, FIGS_DIR + 'road_density_grid.png')
-    figures.plot_road_density_hist(grid, FIGS_DIR + 'road_density_hist.png')
     figures.plot_dist_to_road_by_wui(gbif, incidents,
                                      FIGS_DIR + 'dist_to_road_by_wui.png')
     figures.plot_presence_by_density(
         presence, FIGS_DIR + 'road_density_vs_presence.png')
     print()
-    print('Saved 11 figures to ' + FIGS_DIR)
+    print('Saved 5 figures to ' + FIGS_DIR)
 
 
-def main() -> None:
+def run_eda() -> dict[str, gpd.GeoDataFrame | pd.DataFrame]:
+    """
+    Runs the whole EDA: loads the datasets, prints their summaries, joins
+    the cougar records to the landscape layers and the grid, prints the
+    assumption checks, and saves the EDA figures used in the final report.
+    Returns the joined data in a dict with keys 'wa' (the state outline),
+    'incidents', 'gbif', 'roads', 'classes' (the WUI attribute table), and
+    'grid'.
+    """
     wa = cd.load_wa_boundary()
     wa_geom = wa.geometry.iloc[0]
     incidents = cd.load_incidents()
@@ -240,7 +241,13 @@ def main() -> None:
     summarize_joins(gbif, incidents, grid)
     presence = summarize_validity(gbif, incidents, grid)
 
-    save_figures(incidents, gbif, roads, wa, classes, grid, presence)
+    save_figures(incidents, gbif, grid, presence)
+    return {'wa': wa, 'incidents': incidents, 'gbif': gbif, 'roads': roads,
+            'classes': classes, 'grid': grid}
+
+
+def main() -> None:
+    run_eda()
 
 
 if __name__ == '__main__':

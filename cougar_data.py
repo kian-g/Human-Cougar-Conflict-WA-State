@@ -2,10 +2,11 @@
 Kian Giuliano
 CSE 163 Final Project: Human-Cougar Conflict in Washington State
 
-This file loads and cleans the four datasets used in the EDA (WDFW
+This file loads and cleans the four datasets used in the project (WDFW
 dangerous incidents, GBIF cougar occurrences, the WADNR Wildland-Urban
-Interface (WUI) raster, and the WSDOT county roads). It also has helper
-functions that summarize a DataFrame.
+Interface (WUI) raster, and the WSDOT county roads), plus the Census
+outlines of Washington and its counties. It also has helper functions that
+summarize a DataFrame.
 """
 
 import os
@@ -15,6 +16,7 @@ import pandas as pd
 import rasterio
 import requests
 from shapely.geometry import Point
+from shapely.geometry.base import BaseGeometry
 
 # WA State Plane South. It is the WUI raster's CRS, and its unit is the
 # US survey foot.
@@ -24,6 +26,7 @@ WUI_CELL_M = 30  # side length of one WUI raster cell in meters
 WA_AREA_KM2 = 184827  # total area of Washington (land and water)
 
 WA_PATH = 'data/wa_boundary.geojson'
+COUNTIES_PATH = 'data/wa_counties.geojson'
 INCIDENTS_PATH = 'data/Dangerous Incidents - Cougar.csv'
 GBIF_PATH = 'data/gbif_cougar_wa.csv'
 ROADS_PATH = 'data/WSDOT_-_County_Road_(CRAB).geojson'
@@ -31,6 +34,9 @@ WUI_TIF = 'data/wui_wa_tif/wui.tif'
 
 STATES_URL = ('https://www2.census.gov/geo/tiger/GENZ2023/shp/'
               'cb_2023_us_state_20m.zip')
+COUNTIES_URL = ('https://www2.census.gov/geo/tiger/GENZ2023/shp/'
+                'cb_2023_us_county_20m.zip')
+WA_STATE_FIPS = '53'
 GBIF_MATCH_URL = 'https://api.gbif.org/v1/species/match'
 GBIF_SEARCH_URL = 'https://api.gbif.org/v1/occurrence/search'
 GBIF_PAGE_SIZE = 300  # the most records the GBIF API returns per request
@@ -50,6 +56,22 @@ def load_wa_boundary(path: str = WA_PATH) -> gpd.GeoDataFrame:
         washington = states[states['STUSPS'] == 'WA']
         washington.to_file(path, driver='GeoJSON')
     return gpd.read_file(path).to_crs(CRS)
+
+
+def load_wa_counties(path: str = COUNTIES_PATH) -> gpd.GeoDataFrame:
+    """
+    Returns a GeoDataFrame in CRS with one row per Washington county and
+    two columns: the county name ('county') and its outline. If the file
+    at `path` does not exist yet, downloads the US Census county outlines
+    and saves just Washington's counties to `path` first.
+    """
+    if not os.path.exists(path):
+        counties = gpd.read_file(COUNTIES_URL)
+        washington = counties[counties['STATEFP'] == WA_STATE_FIPS]
+        washington = washington[['NAME', 'geometry']]
+        washington.to_file(path, driver='GeoJSON')
+    counties = gpd.read_file(path).to_crs(CRS)
+    return counties.rename(columns={'NAME': 'county'})
 
 
 def load_incidents(path: str = INCIDENTS_PATH) -> gpd.GeoDataFrame:
@@ -121,7 +143,8 @@ def load_gbif_raw(path: str = GBIF_PATH) -> pd.DataFrame:
     return pd.read_csv(path)
 
 
-def clean_gbif(raw: pd.DataFrame, boundary_geom) -> gpd.GeoDataFrame:
+def clean_gbif(raw: pd.DataFrame,
+               boundary_geom: BaseGeometry) -> gpd.GeoDataFrame:
     """
     Takes the raw GBIF DataFrame and the Washington outline (a shapely
     polygon in CRS). Returns a GeoDataFrame in CRS with only the records
@@ -163,7 +186,8 @@ def load_wui_classes(tif: str = WUI_TIF) -> pd.DataFrame:
     return classes
 
 
-def check_wui_complete(tif: str, classes: pd.DataFrame) -> dict:
+def check_wui_complete(tif: str,
+                       classes: pd.DataFrame) -> dict[str, object]:
     """
     Reads every cell of the WUI raster and checks that the number of cells
     with each class code matches the 'COUNT' in `classes`, and that the

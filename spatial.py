@@ -4,7 +4,9 @@ CSE 163 Final Project: Human-Cougar Conflict in Washington State
 
 This file joins the cougar records (GBIF occurrences and WDFW incidents)
 to the landscape layers: the WUI raster, the county roads, and a grid of
-square cells covering Washington. Every GeoDataFrame here is in
+square cells covering Washington. It also builds the per-cell WUI
+features used by the RQ3 model, draws random background points, and finds
+each cell's county and 50 km block. Every GeoDataFrame here is in
 EPSG:2927, whose unit is the US survey foot.
 """
 
@@ -12,14 +14,25 @@ import geopandas as gpd
 import numpy as np
 import pandas as pd
 import rasterio
+import shapely
 from cougar_data import CRS, FT_TO_M
+from rasterio import features
+from rasterio.transform import Affine
 from scipy import ndimage
 from shapely.geometry import box
+from shapely.geometry.base import BaseGeometry
 
 WUI_CODES = [7, 8, 9, 10, 11, 12, 13, 14]  # Intermix (7-10), Interface
 WILDLAND_CODES = [1, 99]  # Vegetated Uninhabited, Long-term Non-Buildable
 NODATA = 255  # the WUI raster's code for cells with no data
 DISTANCE_DOWNSAMPLE = 4  # use every 4th cell (30 m -> 120 m) for distances
+WATER = 0  # the WUI raster's code for open water
+
+# Structure density level of each WUI class code: 1 = very low, 2 = low,
+# 3 = medium, 4 = high. Codes not listed (uninhabited, water, non-buildable)
+# have level 0.
+STRUCTURE_LEVELS = {3: 1, 7: 1, 11: 1, 4: 2, 8: 2, 12: 2,
+                    5: 3, 9: 3, 13: 3, 6: 4, 10: 4, 14: 4}
 
 
 def wui_group(code: int) -> str:
@@ -114,7 +127,7 @@ def nearest_distance_m(points: gpd.GeoDataFrame,
     return distance_ft * FT_TO_M
 
 
-def make_grid(boundary_geom, cell_m: float = 5000,
+def make_grid(boundary_geom: BaseGeometry, cell_m: float = 5000,
               min_land_frac: float = 0.25) -> gpd.GeoDataFrame:
     """
     Returns a GeoDataFrame of square cells `cell_m` meters on a side that
@@ -181,3 +194,116 @@ def add_point_counts(grid: gpd.GeoDataFrame, points: gpd.GeoDataFrame,
     result = grid.merge(counts, on='cell_id', how='left')
     result[column] = result[column].fillna(0).astype(int)
     return result
+
+
+def add_cell_id(points: gpd.GeoDataFrame,
+                grid: gpd.GeoDataFrame) -> gpd.GeoDataFrame:
+    """
+    Returns a copy of `points` with a new column 'cell_id' giving the id of
+    the grid cell each point falls in. Points outside every cell get a
+    missing value, and a point on the edge between two cells gets the
+    lower id.
+    """
+    joined = gpd.sjoin(points, grid[['cell_id', 'geometry']], how='left',
+                       predicate='within')
+    joined = joined.sort_values('cell_id')
+    joined = joined[~joined.index.duplicated(keep='first')]
+    return joined.drop(columns='index_right').sort_index()
+
+
+def random_points(boundary_geom: BaseGeometry, n: int,
+                  seed: int) -> gpd.GeoDataFrame:
+    """
+    Returns a GeoDataFrame in CRS of `n` points drawn uniformly at random
+    inside `boundary_geom`. The same `seed` always gives the same points.
+    """
+    rng = np.random.default_rng(seed)
+    xmin, ymin, xmax, ymax = boundary_geom.bounds
+    xs = np.array([])
+    ys = np.array([])
+    # Draw points in the bounding box and keep the ones inside the
+    # boundary until there are enough
+    while len(xs) < n:
+        new_x = rng.uniform(xmin, xmax, 2 * n)
+        new_y = rng.uniform(ymin, ymax, 2 * n)
+        inside = shapely.contains_xy(boundary_geom, new_x, new_y)
+        xs = np.concatenate([xs, new_x[inside]])
+        ys = np.concatenate([ys, new_y[inside]])
+    points = gpd.points_from_xy(xs[:n], ys[:n])
+    return gpd.GeoDataFrame(geometry=points, crs=CRS)
+
+
+def add_wui_features(grid: gpd.GeoDataFrame, tif: str,
+                     factor: int = DISTANCE_DOWNSAMPLE) -> gpd.GeoDataFrame:
+    """
+    Returns a copy of `grid` with three new columns describing the WUI
+    raster inside each cell, counting only land cells (not water or
+    NoData):
+    - 'land_cells': the number of land cells of the smaller raster
+    - 'wui_share': the share of land cells that are WUI
+    - 'structure_level': the mean structure density level of the land
+      cells (0 = uninhabited up to 4 = high; see STRUCTURE_LEVELS)
+    Like add_wui_columns, this uses every `factor`-th row and column of the
+    raster. A cell with no land gets 0 for both.
+    """
+    with rasterio.open(tif) as src:
+        cells = src.read(1)
+        transform = src.transform
+    small = cells[::factor, ::factor]
+    small_transform = transform @ Affine.scale(factor)
+
+    # Label every cell of the smaller raster with the id of the grid cell
+    # it is in, plus 1, so that 0 means "in no grid cell"
+    shapes = zip(grid.geometry, grid['cell_id'] + 1)
+    ids = features.rasterize(shapes, out_shape=small.shape,
+                             transform=small_transform, fill=0,
+                             dtype='int32')
+
+    levels = np.zeros(256)  # the structure level of every possible code
+    levels[list(STRUCTURE_LEVELS)] = list(STRUCTURE_LEVELS.values())
+    land = (small != WATER) & (small != NODATA) & (ids > 0)
+    land_ids = ids[land]
+    land_codes = small[land]
+    n_ids = grid['cell_id'].max() + 2
+    n_land = np.bincount(land_ids, minlength=n_ids)
+    n_wui = np.bincount(land_ids, weights=np.isin(land_codes, WUI_CODES),
+                        minlength=n_ids)
+    level_sum = np.bincount(land_ids, weights=levels[land_codes],
+                            minlength=n_ids)
+
+    # np.maximum avoids dividing by 0 for cells with no land
+    result = grid.copy()
+    row = result['cell_id'] + 1
+    result['land_cells'] = n_land[row]
+    result['wui_share'] = n_wui[row] / np.maximum(n_land[row], 1)
+    result['structure_level'] = level_sum[row] / np.maximum(n_land[row], 1)
+    return result
+
+
+def add_county(grid: gpd.GeoDataFrame,
+               counties: gpd.GeoDataFrame) -> gpd.GeoDataFrame:
+    """
+    Returns a copy of `grid` with a new column 'county' giving the county
+    that each cell's center is in, or the nearest county for a center that
+    is in no county (for example, in Puget Sound).
+    """
+    centers = gpd.GeoDataFrame({'cell_id': grid['cell_id']},
+                               geometry=grid.geometry.centroid, crs=CRS)
+    joined = gpd.sjoin_nearest(centers, counties[['county', 'geometry']])
+    joined = joined.drop_duplicates('cell_id')
+    return grid.merge(joined[['cell_id', 'county']], on='cell_id',
+                      how='left')
+
+
+def block_ids(grid: gpd.GeoDataFrame, block_m: float = 50000) -> pd.Series:
+    """
+    Returns a Series, indexed like `grid`, giving each cell the id of the
+    square block `block_m` meters on a side that its center falls in.
+    Cells in the same block share an id.
+    """
+    side = block_m / FT_TO_M  # the CRS is in feet
+    centers = grid.geometry.centroid
+    blocks = pd.DataFrame({'block_x': (centers.x // side).astype(int),
+                           'block_y': (centers.y // side).astype(int)})
+    # ngroup numbers each (block_x, block_y) pair 0, 1, 2, ...
+    return blocks.groupby(['block_x', 'block_y']).ngroup()

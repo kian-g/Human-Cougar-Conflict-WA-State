@@ -3,7 +3,7 @@ Kian Giuliano
 CSE 163 Final Project: Human-Cougar Conflict in Washington State
 
 This program tests the functions in cougar_data, spatial, and validity.
-Most tests run a function on a small example whose answer i worked out
+Most tests run a function on a small example whose answer I worked out
 by hand. The last test checks the real data in data/.
 """
 

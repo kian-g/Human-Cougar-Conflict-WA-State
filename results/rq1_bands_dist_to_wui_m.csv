@@ -1,0 +1,6 @@
+dist_to_wui_m,Random points,GBIF records,WDFW sightings,WDFW conflicts
+0,650,127,3098,1183
+0-0.25 km,379,45,220,45
+0.25-1 km,992,75,256,36
+1-5 km,1761,110,68,11
+>5 km,1218,39,8,4
